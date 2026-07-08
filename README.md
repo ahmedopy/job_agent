@@ -1,2 +1,273 @@
-# job_agent
-Autonomous AI job-search agent that hunts across LinkedIn and bdjobs.com, self-tunes its search queries via Gemini scoring against your CV, auto-opens top matches for review, detects interview invites in Gmail, auto-schedules them to Google Calendar, and tracks every application end-to-end.
+# Job Hunt Agent
+
+A self-tuning job-search and interview-management agent. It watches your Gmail
+for genuine interview invitations, adds them to your calendar, drafts
+confirmation replies, and separately searches LinkedIn and bdjobs.com for
+roles that actually match your CV — learning from real search results over
+time instead of running on a fixed, hardcoded strategy.
+
+Built for one person's job hunt, then generalized so anyone can run it
+against their own CV, country, and preferences without touching code.
+
+---
+
+## What it actually does
+
+**Email side (every 30 minutes):**
+Reads unread primary-inbox emails, asks Gemini to judge whether each one is
+a *genuine* interview invitation (not a rejection, not an "application
+received" auto-reply, not a job-alert digest), and only surfaces the real
+ones to you. You get a terminal prompt to confirm, reject, or view the full
+email. On confirm, it adds the event to Google Calendar in your own
+timezone, then drafts a natural-language confirmation reply with Gemini,
+lets you review or edit it, and only sends it after your explicit approval.
+
+**Job search side (every 4–8 hours, randomized):**
+Generates a search strategy from your profile with Gemini, filters out
+combinations that real search history shows are a waste of time, then runs
+two independent pipelines:
+
+- **LinkedIn** — searches via LinkedIn's public guest API (not the logged-in
+  search UI, which turned out to be an unscrapable virtual-DOM list), opens
+  one permanent browser tab per search query pointed at the real LinkedIn
+  results page. You browse and apply manually — nothing is auto-submitted.
+- **bdjobs.com** — searches, filters by title relevance, fetches the full
+  description for anything that passes, has Gemini score it 0–100 against
+  your profile, and opens *apply-online* tabs only for the top-scoring
+  matches (score ≥ 55), capped at 3 tabs per run. You still fill in the
+  final form and click Apply yourself — the agent never submits on your
+  behalf.
+
+**Self-tuning (automatic, no input needed):**
+The first time you run it, the agent goes through a **discovery** phase
+(silently tests ~28 broad role/location combinations on both platforms,
+recording real result counts) and a **refinement** phase (feeds that real
+data to Gemini, which rewrites your country's market-intelligence file from
+observed reality instead of generic assumptions). After that it runs
+normally, and once a day it quietly re-tests any combination that didn't
+get enough data yet. If you update your profile, this whole cycle resets
+automatically.
+
+---
+
+## What it will NOT do
+
+- It will not submit a job application without you clicking Apply yourself.
+- It will not send a confirmation email without you approving the exact
+  wording first.
+- It will not run more than 3 bdjobs tabs or a handful of LinkedIn searches
+  per session — this is intentional, to stay well inside human-like usage
+  patterns and avoid platform bans.
+- It will not silently drop an interview invite if you're away from the
+  keyboard — anything you don't respond to within 5 minutes is left
+  unprocessed and re-offered on the next check instead of discarded.
+
+---
+
+## Architecture
+
+```
+job_agent/
+├── setup.py                  One-time interactive setup wizard
+├── update_profile.py         Edit your saved profile later (interests, avoid-list, etc.)
+├── main.py                   Scheduler / orchestrator — the actual long-running process
+├── discovery.py              Discovery → refinement → normal phase lifecycle
+├── cv_brain.py                Strategy generation, query filtering, job-match scoring
+│                               (the single throttled Gemini call point every other
+│                               module routes through)
+├── linkedin_handler.py        LinkedIn guest-API search + tab opener
+├── bdjobs_source.py           bdjobs search → score → apply-tab pipeline
+├── search_memory.py           Tracks real result counts per role/location/source
+├── gmail_handler.py           Google OAuth — returns Gmail + Calendar clients
+├── email_reader.py            Fetches & cleans email bodies (handles HTML mislabeled as plain text)
+├── interview_detector.py      Classifies + extracts interview details via Gemini
+├── notifier.py                Terminal approve/reject/view prompt for interviews
+├── calendar_handler.py        Adds calendar events in the user's own timezone
+├── confirmation_sender.py     Drafts, edits, and sends the confirmation reply
+├── tracker.py                  Appends outcomes to applications.json
+├── input_utils.py              Timeout-bounded input() so a silent terminal never
+│                               freezes the whole scheduler
+├── user_profile.json           Generated by setup.py — the only place your CV,
+│                               name, timezone, and preferences live
+├── agent_state.json             Which phase (discovery/refinement/normal) the agent is in
+├── search_memory.json           Accumulated real search performance data
+├── market_intelligence/         One file per country, rewritten from real data after refinement
+├── env.example                   Template — copy to .env and fill in
+└── start_agent.bat               Launches Chrome with a debug port, then main.py
+```
+
+**How a run actually flows:**
+`start_agent.bat` → Chrome opens with `--remote-debugging-port` →
+`main.py` connects Playwright to that same Chrome session (so LinkedIn/bdjobs
+see your real, already-logged-in browser, not a fresh automated one) →
+checks `agent_state.json` to see if discovery/refinement needs to run first
+→ enters the scheduler loop: email check every 30 min, combined LinkedIn +
+bdjobs search every 4–8 randomized hours, phase/re-discovery check daily.
+
+---
+
+## Setup
+
+### 1. Prerequisites
+
+- Python 3.10+
+- Google Chrome
+- A Gmail account
+- A [Gemini API key](https://aistudio.google.com/apikey) (free tier)
+- A bdjobs.com account (optional — only needed for the bdjobs pipeline)
+- A LinkedIn account, logged in via your normal Chrome profile
+
+### 2. Install dependencies
+
+```bash
+pip install -r requirements.txt
+playwright install chromium
+```
+
+### 3. Google Cloud — Gmail & Calendar API
+
+1. Go to [Google Cloud Console](https://console.cloud.google.com), create a project.
+2. Enable **Gmail API** and **Google Calendar API**.
+3. Create OAuth credentials → Application type **Desktop app**.
+4. Download the JSON, rename it to `credentials.json`, place it in the project root.
+5. The first time `gmail_handler.py` runs, it'll open a browser for you to
+   log in and grant access — this creates `token.pickle` so you won't be
+   asked again.
+
+### 4. Configure `.env`
+
+```bash
+cp env.example .env
+```
+
+Fill in:
+
+```dotenv
+GEMINI_API_KEY=your_gemini_api_key
+LINKEDIN_EMAIL=your_linkedin_email        # fallback login only — normally you're already logged in via Chrome
+LINKEDIN_PASSWORD=your_linkedin_password  # same as above
+BDJOBS_EMAIL=your_bdjobs_email            # bdjobs logs in via one-time code, no password needed
+CHROME_DEBUG_PORT=9222
+CHROME_SESSION_DIR=C:\chrome_linkedin_session
+```
+
+> **Never commit `.env`.** It's already in `.gitignore`. If you ever paste
+> its contents somewhere by accident, rotate those credentials immediately.
+
+### 5. Run the setup wizard
+
+```bash
+python setup.py
+```
+
+This asks for your name, email, country, city, timezone, CV (paste or file
+path), interests not on your CV, roles/technologies to avoid, and whether
+you're open to remote/local work. Gemini analyzes your CV to extract skills,
+experience level, and suggested roles, and generates (or reuses) a
+market-intelligence file for your country. You get a summary to review, and
+can edit specific fields (suggested roles, locations, stack) before
+confirming — no need to restart the whole wizard for a small tweak.
+
+This produces `user_profile.json`, which is the **only** place your
+personal data lives. Nothing else in the codebase is hardcoded to a specific
+person.
+
+To change anything later without redoing setup:
+
+```bash
+python update_profile.py
+```
+
+Lets you add interests, update your avoid-list, change locations, rename
+yourself, or force-regenerate your AI analysis / market intelligence.
+Saving any change here automatically resets the agent back to the discovery
+phase, so its strategy re-tunes itself against the new profile.
+
+### 6. Start the agent
+
+```bash
+start_agent.bat
+```
+
+This launches Chrome with a debug port (creating a dedicated, persistent
+Chrome profile at `CHROME_SESSION_DIR` the first time), waits a few seconds,
+then starts `main.py`. **Log into LinkedIn manually in that Chrome window
+the first time** — after that the session persists.
+
+Leave the terminal window open. It runs continuously until you close it
+(`Ctrl+C` to stop cleanly).
+
+---
+
+## Day-to-day use
+
+- **First run** takes longer than normal — it's silently discovery-testing
+  ~28 role/location combinations on both platforms before doing anything
+  visible. This is intentional and only happens once (or after a profile
+  change).
+- **Interview prompts** appear directly in the terminal. Respond within 5
+  minutes or the invite is left unprocessed and re-offered next check — it's
+  never silently dropped.
+- **LinkedIn tabs** are for you to browse and apply from manually.
+- **bdjobs tabs** open straight to the apply-online page for your
+  best-scoring matches — check the expected-salary field and click Apply
+  yourself.
+- **bdjobs login** uses a one-time code, not a password. If your session
+  expires mid-run, the agent will pause and print a prompt asking you to
+  log in in the open tab and press Enter — it won't hang forever
+  (5-minute timeout on that prompt too).
+- Check `applications.json` anytime for a log of every interview outcome.
+- Check `search_memory.json` (or read it via `search_memory.py`) to see
+  which searches are actually yielding results for you.
+
+---
+
+## Design decisions worth knowing about
+
+- **One shared, rate-limited Gemini call point.** Every module — email
+  classification, job scoring, strategy generation, discovery, refinement —
+  routes through `cv_brain._call_gemini()`, which enforces a minimum gap
+  between calls. This exists specifically because running two independent
+  Gemini clients (one for email, one for job search) used to blow through
+  the free-tier 15-requests/minute limit whenever both loops fired close
+  together, silently dropping real interview invites.
+- **Timezone comes from your profile, not a hardcoded string.** If it's
+  missing or invalid, the agent falls back to UTC with a visible warning —
+  never a silent wrong-hour calendar event.
+- **Your name in confirmation emails comes from `user_profile.json` only.**
+  If it's missing, you get an explicit warning in the terminal rather than
+  a silently generic "Candidate" sign-off you might not notice.
+- **LinkedIn's logged-in search UI renders jobs as a virtual list that
+  doesn't expose most listings to the DOM** — even scrolling doesn't force
+  more than 1 job to render. The guest API endpoint
+  (`/jobs-guest/jobs/api/seeMoreJobPostings/search`) returns real, scrapable
+  HTML instead, which is what `linkedin_handler.py` actually uses.
+- **bdjobs apply-tabs are capped at 3 per session and gated at score ≥ 55.**
+  A weak session opens zero tabs rather than opening tabs for
+  the-least-bad options.
+- **Processed interview IDs persist to disk** (`processed_ids.json`), so
+  restarting the agent doesn't cause it to re-surface interviews you've
+  already confirmed or rejected.
+
+---
+
+## A note on platform risk
+
+LinkedIn's User Agreement explicitly prohibits bots and automated scraping.
+This agent minimizes that risk by attaching to your own already-logged-in
+Chrome session (not a fresh automated browser), keeping search volume low
+and randomized, and never automating the apply step at all. bdjobs.com
+appears to have far lighter anti-automation infrastructure, but "weaker
+detection" isn't the same as "explicitly permitted" — read their terms of
+use yourself before relying on this long-term. Regardless of platform, this
+tool is built to keep a human in the loop for every irreversible action
+(sending an email, submitting an application) by design, not as an
+afterthought.
+
+---
+
+## Requirements
+
+See `requirements.txt`. Core dependencies: `playwright`, `python-dotenv`,
+`google-genai`, `google-api-python-client`, `google-auth-oauthlib`,
+`google-auth-httplib2`, `pytz`, `schedule`.
