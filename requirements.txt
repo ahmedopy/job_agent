@@ -1,0 +1,23 @@
+# Browser automation (bdjobs_source.py, linkedin_handler.py)
+playwright>=1.44
+
+# .env loading (bdjobs_source.py, linkedin_handler.py, confirmation_sender.py, etc.)
+python-dotenv>=1.0
+
+# Gemini API (cv_brain.py, setup.py, update_profile.py)
+google-genai>=0.3
+
+# Gmail + Calendar API (gmail_handler.py)
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.2
+google-auth-httplib2>=0.2
+
+# Timezone handling (calendar_handler.py)
+pytz>=2024.1
+
+# Job-search / phase-check scheduling (main.py)
+schedule>=1.2
+
+# NOTE: after installing Playwright's Python package, also run:
+#   playwright install chromium
+# to download the actual browser binary.

@@ -1,0 +1,52 @@
+import json
+import os
+from datetime import datetime
+
+
+TRACKER_FILE = 'applications.json'
+
+def track_application(data):
+    applications = []
+
+    # Load existing data
+    if os.path.exists(TRACKER_FILE):
+        with open(TRACKER_FILE, 'r') as f:
+            applications = json.load(f)
+
+    # Add timestamp
+    data['tracked_at'] = datetime.now().strftime('%d/%m/%Y %H:%M')
+
+    # Append new entry
+    applications.append(data)
+
+    # Save back
+    with open(TRACKER_FILE, 'w') as f:
+        json.dump(applications, f, indent=4)
+
+    print(f"\n📊 Tracked: {data['company']} → {data['status']}")
+
+
+def view_applications():
+    if not os.path.exists(TRACKER_FILE):
+        print("No applications tracked yet.")
+        return
+
+    with open(TRACKER_FILE, 'r') as f:
+        applications = json.load(f)
+
+    print("\n" + "="*60)
+    print("📊 APPLICATION TRACKER")
+    print("="*60)
+    for i, app in enumerate(applications, 1):
+        print(f"\n  [{i}] {app['company']}")
+        print(f"      Status   : {app['status']}")
+        print(f"      Date     : {app['date']}")
+        print(f"      Time     : {app['time']}")
+        print(f"      Location : {app['location']}")
+        print(f"      Tracked  : {app['tracked_at']}")
+    print("="*60)
+    print(f"\nTotal: {len(applications)} application(s) tracked")
+
+
+if __name__ == '__main__':
+    view_applications()

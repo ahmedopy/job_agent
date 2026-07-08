@@ -1,0 +1,32 @@
+# Market Intelligence — Bangladesh
+# Refined from real discovery data on 08/07/2026
+
+### Market Intelligence File: Bangladesh (Dhaka) Candidate
+
+**1. HIGH YIELD — Always search these roles every run**
+These roles show strong consistency across both bdjobs and LinkedIn, providing the highest volume of relevant opportunities for the candidate's stack.
+*   **AI/ML Roles:** Junior Machine Learning Engineer, AI Research Engineer, MLOps Engineer, Data Scientist, Computer Vision Engineer, AI Infrastructure Engineer, Research Software Engineer, Algorithm Engineer.
+*   **Data & Automation:** Data Engineer, Automation Engineer.
+
+**2. MODERATE YIELD — Search occasionally**
+These roles provide sporadic opportunities and are worth checking if the high-yield list is temporarily exhausted.
+*   **Specialized AI:** AI Security Researcher, Prompt Engineer, Natural Language Processing (NLP) Engineer.
+
+**3. LOW YIELD — Skip on bdjobs**
+These roles have been tested extensively on bdjobs with zero relevant results. Focus these searches exclusively on LinkedIn.
+*   **Applied Scientist:** Bdjobs consistently yields 0 relevant results. LinkedIn shows consistent, relevant matches.
+
+**4. NEVER SEARCH — Avoid these roles**
+These roles consistently failed to produce relevant results across both platforms and are likely either non-existent in the local/remote market for a fresh graduate or poorly tagged.
+*   **Full Stack Developer (MERN):** Despite the candidate's stack, LinkedIn returns zero results for this specific title. 
+    *   *Note:* While bdjobs shows results for this title, the "relevant" counts are high, but the search performance data suggests a mismatch for this specific candidate profile or an oversaturated/low-quality signal.
+
+**5. PLATFORM NOTES**
+*   **bdjobs:** Dominates in volume for all Engineering roles (ML, Data, AI Infrastructure, Automation). If the candidate needs local visibility, prioritize bdjobs for these titles.
+*   **LinkedIn:** Essential for specialized roles like "Applied Scientist" and high-end "AI Research" positions. LinkedIn is the exclusive source for remote-friendly opportunities.
+*   **Discrepancy:** The MERN Stack category is performing poorly on LinkedIn (0.0 average) but showing high volume on bdjobs; suggest shifting focus away from "Full Stack" titles on LinkedIn and using "Software Engineer" or specific language-based queries instead.
+
+**6. STRATEGY NOTES**
+*   **Candidate Profile Alignment:** The candidate has a strong blend of AI/ML (PyTorch/MONAI) and Web (React/Node). Focus the search strategy on the intersection of these two fields (e.g., "AI Infrastructure Engineer" and "Research Software Engineer"), as these roles leverage both the candidate's core stack and their specialized ML knowledge.
+*   **Search Volume:** The data indicates a healthy number of "Junior" and "Research" roles in Dhaka. Prioritize "Junior Machine Learning Engineer" and "Data Engineer" to capitalize on the high volume of relevant bdjobs listings.
+*   **Platform Prioritization:** For any role labeled "Remote," restrict the agent to LinkedIn ONLY. Bdjobs is not a reliable source for remote-specific international or hybrid roles for this candidate.
