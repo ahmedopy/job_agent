@@ -51,7 +51,7 @@ def show_menu(profile):
     print("="*60)
     print(f"\n  Name     : {profile['name']}")
     print(f"  Location : {profile['city']}, {profile['country']}")
-    print(f"  Interests: {profile.get('interests', 'None')[:80]}...")
+    print(f"  Interests: {(profile.get('interests') or 'None')[:80]}...")
     print(f"  Avoid    : {profile.get('avoid_roles', 'None')}")
     print(f"  Locations: {', '.join(profile.get('locations', []))}")
     print()

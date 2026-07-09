@@ -38,12 +38,12 @@ def view_applications():
     print("📊 APPLICATION TRACKER")
     print("="*60)
     for i, app in enumerate(applications, 1):
-        print(f"\n  [{i}] {app['company']}")
-        print(f"      Status   : {app['status']}")
-        print(f"      Date     : {app['date']}")
-        print(f"      Time     : {app['time']}")
-        print(f"      Location : {app['location']}")
-        print(f"      Tracked  : {app['tracked_at']}")
+        print(f"\n  [{i}] {app.get('company', 'Unknown')}")
+        print(f"      Status   : {app.get('status', 'Unknown')}")
+        print(f"      Date     : {app.get('date', 'Unknown')}")
+        print(f"      Time     : {app.get('time', 'Unknown')}")
+        print(f"      Location : {app.get('location', 'Unknown')}")
+        print(f"      Tracked  : {app.get('tracked_at', 'Unknown')}")
     print("="*60)
     print(f"\nTotal: {len(applications)} application(s) tracked")
 

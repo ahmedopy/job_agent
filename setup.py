@@ -126,7 +126,7 @@ Return ONLY valid JSON, no markdown:
   "education": "highest degree and field",
   "primary_stack": ["main technologies they use"],
   "relevant_signals": ["15-25 words/phrases that appear in actual JOB TITLES for this person — not skill names or CV keywords. These are words the agent uses to filter job title strings, so they must be words that actually appear in job titles. Include: role words (Developer, Engineer, Analyst, Researcher, Intern), tech-specific title phrases (React Developer, Python Engineer, ML Engineer, Data Analyst, Full Stack Developer, Software Engineer, AI Engineer), and entry-level variants (Junior Developer, Graduate Trainee, Intern). If experience_level is fresh_graduate, include intern and trainee variants. Do NOT include: skill names like Neural Networks, Unsupervised Learning, MERN Stack, Model Optimization — these appear in job descriptions, never in job titles."],
-  "hard_reject_keywords": ["10-15 keywords indicating clearly irrelevant roles for this person"],
+  "hard_reject_keywords": ["10-15 keywords indicating clearly irrelevant roles for this person. IMPORTANT: never include career-level words such as 'junior', 'entry', 'entry-level', 'associate', 'fresher', 'graduate', 'trainee', 'intern', 'internship', or 'senior' here — these describe seniority, not role fit, and including them would silently block entire categories of jobs the candidate should be seeing. Only include domain/function words that are genuinely irrelevant (e.g. 'sales', 'hr', 'accounting', 'driver', 'nurse') for THIS candidate's profile."],
   "suggested_roles": ["5-6 most suitable job titles based on CV and interests. If experience_level is fresh_graduate or the candidate otherwise has limited professional experience, at least 1-2 of these MUST be internship/trainee variants of their core roles (e.g. 'Machine Learning Intern', 'Software Engineering Internship', 'Data Science Trainee') — derived from THIS candidate's own stack/interests, not generic titles. This field is used directly as a fallback search query list if the main strategy generator fails, so it must independently reflect internship suitability rather than relying on relevant_signals alone. Omit internship variants entirely if the candidate already has significant professional experience."],
   "summary": "2 sentence professional summary of the candidate"
 }}"""
@@ -311,7 +311,11 @@ def setup_wizard():
             "education": "Not specified",
             "primary_stack": [],
             "relevant_signals": ["software", "developer", "engineer", "junior", "intern"],
-            "hard_reject_keywords": ["senior", "manager", "sales", "hr", "finance"],
+            "hard_reject_keywords": ["manager", "sales", "hr", "finance", "driver",
+                                      "nurse", "accountant", "teacher", "chef"],
+            # ^ domain/function words only — never career-level words (junior,
+            # senior, intern, etc.) since those would silently block the whole
+            # seniority tier the candidate is targeting.
             # Includes a generic "Intern" variant alongside the full-time titles —
             # this fallback profile has no real CV data to judge experience level
             # from, so it can't confidently target internships specifically, but

@@ -5,7 +5,7 @@ Two-stage funnel, mirrors linkedin_handler.py's CDP-attach pattern but
 never opens more than MAX_TABS_PER_SESSION tabs, regardless of how many
 jobs loosely match:
 
-    search results (many, titles only)
+    search results (pages 1–SEARCH_PAGES, titles only)
         -> Stage 1: is_good_match() on titles         (cheap, cv_brain.py)
         -> Stage 2: fetch_job_details() full text      (bdjobs details page)
         -> Stage 3: score_job_match() 0-100             (cv_brain.py, Gemini)
@@ -228,95 +228,200 @@ async def ensure_logged_in(page):
 # Stage 1 — search results page -> list of {title, company, job_id, link}
 # ─────────────────────────────────────────────────────────────────────────
 
-async def search_bdjobs(page, job_title):
-    """Scrape the bdjobs search-results page for one query.
+SEARCH_PAGES = 3  # how many result pages to scrape per query (pages 1 through N)
 
-    Note: bdjobs' search URL only takes a free-text query (qOT/txtsearch) —
-    there's no confirmed location query param the way LinkedIn has f_WT/location,
-    and bdjobs listings are overwhelmingly Bangladesh/Dhaka-based anyway, so
-    location from the (role, location) query pairs is not applied here. If a
-    location filter turns out to exist on bdjobs, this is the place to add it."""
-    print(f"\n🔍 [bdjobs] Searching: '{job_title}'...")
-    url = build_search_url(job_title)
-    await page.goto(url)
+_SCRAPE_JS = """() => {
+    const results = [];
+    const anchors = Array.from(document.querySelectorAll('a[href*="/h/details/"]'));
 
-    try:
-        await page.wait_for_load_state('networkidle', timeout=15000)
-    except Exception:
-        pass
+    anchors.forEach(a => {
+        try {
+            const titleEl = a.querySelector('p[data-testid="job-title"]');
+            const title = titleEl ? titleEl.innerText.trim() : '';
+            if (!title) return;
 
-    # Poll briefly for job cards to hydrate (Angular SSR — shell renders
-    # instantly, job cards load client-side after)
+            // Company is the next sibling <p class="font-bold..."> after the title element
+            let company = 'Unknown Company';
+            if (titleEl && titleEl.nextElementSibling) {
+                company = titleEl.nextElementSibling.innerText.trim();
+            }
+
+            // Fallback: parse the anchor's full innerText positionally —
+            // it reliably comes back as Title / Company / Location / Experience / Deadline
+            const lines = a.innerText.split('\\n').map(l => l.trim()).filter(Boolean);
+
+            const match = a.href.match(/\\/h\\/details\\/(\\d+)/);
+            const job_id = match ? match[1] : null;
+            if (!job_id) return;
+
+            results.push({
+                title,
+                company,
+                raw_lines: lines,
+                href: a.href,
+                job_id
+            });
+        } catch (e) {}
+    });
+
+    return results;
+}"""
+
+
+async def _collect_page_jobs(page):
+    """Scrape job cards from whatever page is currently loaded.
+    Polls until Angular hydrates the job cards (up to ~12 s)."""
     for _ in range(6):
         count = await page.locator('a[href*="/h/details/"]').count()
         if count > 0:
             break
         await asyncio.sleep(2)
 
-    jobs = await page.evaluate("""() => {
-        const results = [];
-        const anchors = Array.from(document.querySelectorAll('a[href*="/h/details/"]'));
+    return await page.evaluate(_SCRAPE_JS)
 
-        anchors.forEach(a => {
-            try {
-                const titleEl = a.querySelector('p[data-testid="job-title"]');
-                const title = titleEl ? titleEl.innerText.trim() : '';
-                if (!title) return;
 
-                // Company is the next sibling <p class="font-bold..."> after the title element
-                let company = 'Unknown Company';
-                if (titleEl && titleEl.nextElementSibling) {
-                    company = titleEl.nextElementSibling.innerText.trim();
-                }
+async def _click_next_page(page):
+    """Click the Next / › pagination button and wait for new cards to load.
 
-                // Fallback: parse the anchor's full innerText positionally —
-                // it reliably comes back as Title / Company / Location / Experience / Deadline
-                const lines = a.innerText.split('\\n').map(l => l.trim()).filter(Boolean);
+    bdjobs is an Angular SPA — the URL never changes between pages; the
+    router swaps the card list in-place when you click Next. We therefore
+    cannot use goto() for pages 2+; we must click the button.
 
-                const match = a.href.match(/\\/h\\/details\\/(\\d+)/);
-                const job_id = match ? match[1] : null;
-                if (!job_id) return;
-
-                results.push({
-                    title,
-                    company,
-                    raw_lines: lines,
-                    href: a.href,
-                    job_id
-                });
-            } catch (e) {}
-        });
-
-        return results;
+    Strategy:
+      1. Record the job_id of the first visible card before clicking.
+      2. Click the Next button (tried by aria-label, then by text content).
+      3. Poll until the first card's job_id changes — that confirms Angular
+         has rendered a genuinely new page, not just re-rendered the same one.
+      4. Return True on success, False if no Next button exists (last page)
+         or the page didn't change within the timeout.
+    """
+    # Grab first card's job_id before clicking so we can detect a real page change.
+    first_id_before = await page.evaluate("""() => {
+        const a = document.querySelector('a[href*="/h/details/"]');
+        if (!a) return null;
+        const m = a.href.match(/\\/h\\/details\\/(\\d+)/);
+        return m ? m[1] : null;
     }""")
 
-    # De-dupe within this page's results by job_id (an anchor can wrap
-    # nested elements that make querySelectorAll return overlapping matches)
-    deduped = {}
-    for j in jobs:
-        deduped[j['job_id']] = j
-    jobs = list(deduped.values())
+    # Try several selectors for the Next button — bdjobs may render it as
+    # an <a>, <button>, or a <li> with aria-label. Order: most specific first.
+    NEXT_SELECTORS = [
+        'a[aria-label="Next"]',
+        'button[aria-label="Next"]',
+        'li[aria-label="Next"] a',
+        'a:has-text("›")',
+        'a:has-text("Next")',
+        'button:has-text("Next")',
+        'li.page-item:not(.disabled) a[aria-label="next page"]',
+    ]
+
+    clicked = False
+    for sel in NEXT_SELECTORS:
+        try:
+            btn = page.locator(sel).first
+            if await btn.count() == 0:
+                continue
+            # Make sure it's not disabled (bdjobs often wraps last-page Next in a
+            # disabled <li> rather than removing it entirely).
+            is_disabled = await btn.evaluate(
+                "el => el.closest('li')?.classList.contains('disabled') || el.hasAttribute('disabled')"
+            )
+            if is_disabled:
+                return False  # we're already on the last page
+            await btn.scroll_into_view_if_needed()
+            await btn.click()
+            clicked = True
+            break
+        except Exception:
+            continue
+
+    if not clicked:
+        return False  # no Next button found → last page
+
+    # Wait for Angular to swap in new cards (up to 15 s).
+    for _ in range(15):
+        await asyncio.sleep(1)
+        first_id_after = await page.evaluate("""() => {
+            const a = document.querySelector('a[href*="/h/details/"]');
+            if (!a) return null;
+            const m = a.href.match(/\\/h\\/details\\/(\\d+)/);
+            return m ? m[1] : null;
+        }""")
+        if first_id_after and first_id_after != first_id_before:
+            return True  # new page loaded
+
+    return False  # page didn't change — treat as last page
+
+
+async def search_bdjobs(page, job_title):
+    """Scrape up to SEARCH_PAGES pages of bdjobs search results for one query.
+
+    bdjobs is an Angular SPA: the URL stays identical across all pages —
+    pagination is driven by clicking the Next button, not by changing the URL.
+    We load page 1 via goto(), then click Next for pages 2–SEARCH_PAGES.
+
+    Results are deduped by job_id across all pages so any accidental
+    re-render of the same page never inflates counts. Stops early when
+    Next is absent/disabled or the page content didn't change after clicking.
+
+    Note: bdjobs' search URL only takes a free-text query (qOT/txtsearch) —
+    there's no confirmed location query param the way LinkedIn has f_WT/location,
+    and bdjobs listings are overwhelmingly Bangladesh/Dhaka-based anyway, so
+    location from the (role, location) query pairs is not applied here."""
+    print(f"\n🔍 [bdjobs] Searching: '{job_title}' (up to {SEARCH_PAGES} pages)...")
+
+    url = build_search_url(job_title)
+    await page.goto(url)
+    try:
+        await page.wait_for_load_state('networkidle', timeout=15000)
+    except Exception:
+        pass
+
+    # Accumulate all raw hits across pages; dedup by job_id so cross-page
+    # overlaps or accidental same-page re-scrapes don't inflate counts.
+    all_jobs: dict[str, dict] = {}
+
+    for pg_num in range(1, SEARCH_PAGES + 1):
+        raw = await _collect_page_jobs(page)
+
+        new_this_page = 0
+        for j in raw:
+            jid = j.get('job_id')
+            if jid and jid not in all_jobs:
+                all_jobs[jid] = j
+                new_this_page += 1
+
+        print(f"   Page {pg_num}: {new_this_page} new listing(s) (running total: {len(all_jobs)})")
+
+        if pg_num == SEARCH_PAGES:
+            break  # reached the page limit — don't bother clicking Next
+
+        # Try to advance to the next page by clicking the Next button.
+        await human_delay(1, 2)  # brief pause before clicking — looks human, gives Angular time
+        advanced = await _click_next_page(page)
+        if not advanced:
+            print(f"   ↳ No Next button or last page reached after page {pg_num} — stopping early.")
+            break
+
+        await human_delay(1, 2)  # let Angular finish rendering before we scrape
 
     parsed_jobs = []
-    for j in jobs:
+    today_str = datetime.now().strftime('%d/%m/%Y %H:%M')
+    for j in all_jobs.values():
         lines = j.get('raw_lines', [])
-        location_text = lines[2] if len(lines) > 2 else 'Unknown Location'
-        experience_text = lines[3] if len(lines) > 3 else ''
-        deadline_text = lines[4] if len(lines) > 4 else ''
-
         parsed_jobs.append({
             'title': j['title'],
             'company': j['company'],
-            'location': location_text,
-            'experience': experience_text,
-            'deadline': deadline_text,
+            'location': lines[2] if len(lines) > 2 else 'Unknown Location',
+            'experience': lines[3] if len(lines) > 3 else '',
+            'deadline': lines[4] if len(lines) > 4 else '',
             'job_id': j['job_id'],
             'link': j['href'],
             'searched_for': job_title,
-            'found_at': datetime.now().strftime('%d/%m/%Y %H:%M')
+            'found_at': today_str,
         })
 
-    print(f"   Found {len(parsed_jobs)} listings")
+    print(f"   Total across all pages: {len(parsed_jobs)} listings")
     return parsed_jobs
 
 
@@ -592,6 +697,27 @@ async def inspect_search_page(context, query):
     print(f"\n🔗 Found {len(detail_links)} links matching '/h/details/':")
     for i, link in enumerate(detail_links, 1):
         print(f"[{i}] {link['text']} — {link['href']}")
+
+    # Also print pagination buttons found on the page for debugging
+    pagination_info = await page.evaluate("""() => {
+        const btns = Array.from(document.querySelectorAll('a, button'));
+        return btns
+            .filter(el => {
+                const t = el.innerText?.trim();
+                const a = el.getAttribute('aria-label') || '';
+                return t === '›' || t === 'Next' || a.toLowerCase().includes('next');
+            })
+            .map(el => ({
+                tag: el.tagName,
+                text: el.innerText?.trim(),
+                ariaLabel: el.getAttribute('aria-label'),
+                disabled: el.hasAttribute('disabled') || !!el.closest('li')?.classList.contains('disabled'),
+                outerHTML: el.outerHTML.slice(0, 200)
+            }));
+    }""")
+    print(f"\n🔢 Pagination 'Next' elements found: {len(pagination_info)}")
+    for p_el in pagination_info:
+        print(f"   {p_el}")
 
     if not detail_links:
         return None

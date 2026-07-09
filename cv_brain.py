@@ -71,10 +71,22 @@ def flush_match_queue(strategy) -> dict:
         jobs_lines.append(f'- key: "{match_key}" | title: "{title}"{context_str}')
     titles_block = '\n'.join(jobs_lines)
 
+    experience_level = analysis.get('experience_level', 'junior')
+
+    # Derive a human-readable experience rule so Gemini can apply it correctly
+    # for ANY candidate level — not just juniors.
+    _EXP_RULE = {
+        'fresh_graduate': "candidate has no professional experience — reject roles requiring 1+ years",
+        'junior':         "candidate has limited experience — reject roles requiring 3+ years",
+        'mid':            "candidate has mid-level experience — reject roles requiring 7+ years",
+        'senior':         "candidate is senior — do NOT reject based on experience requirements",
+    }
+    exp_rule = _EXP_RULE.get(experience_level, f"candidate is {experience_level}")
+
     prompt = f"""You are a strict recruiter filtering job listings for a specific candidate.
 
 Candidate Profile:
-- Experience: {analysis.get('experience_level', 'junior')}
+- Experience: {experience_level}
 - Stack: {', '.join(analysis.get('primary_stack', []))}
 - Skills: {', '.join(analysis.get('skills', [])[:10])}
 - Avoid: {profile.get('avoid_roles', 'None')}
@@ -84,7 +96,7 @@ Target roles: {', '.join(primary_roles + secondary_roles)}
 For each job listing below, reply "yes" if it clearly matches the candidate, "no" if not.
 Rules — say "no" if ANY apply:
 - Role requires unrelated domain
-- Role requires 3+ years experience and candidate is {analysis.get('experience_level', 'junior')}
+- {exp_rule}
 - Role is clearly outside candidate's technical stack
 - The company's industry makes it very unlikely this is a genuine tech role
   (e.g. "ML Engineer" at a garment/textile/construction company is almost
@@ -175,7 +187,52 @@ def load_user_profile():
         print("⚠️  No user profile found. Please run setup.py first.")
         exit(1)
     with open(PROFILE_FILE, 'r', encoding='utf-8') as f:
-        return json.load(f)
+        profile = json.load(f)
+    _sanitize_hard_reject_keywords(profile)
+    _validate_relevant_signals(profile)
+    return profile
+
+
+# Level words that must never appear in hard_reject_keywords regardless of
+# what Gemini generated or what a previous version of setup.py saved.
+# These describe career level / role type — rejecting on them would silently
+# block a whole category of jobs the candidate is actively targeting.
+_LEVEL_WORDS_NEVER_REJECT = frozenset({
+    'junior', 'juni',
+    'entry', 'entry-level', 'entri',
+    'associate', 'associat',
+    'fresher', 'fresh',
+    'graduate', 'grad',
+    'trainee', 'intern', 'internship',
+})
+
+
+def _sanitize_hard_reject_keywords(profile: dict) -> None:
+    """Remove level/seniority words from hard_reject_keywords at load time.
+
+    This is a defence-in-depth guard: even if an older profile JSON was saved
+    with bad keywords (e.g. Gemini generated 'junior' as a hard-reject for a
+    senior candidate, or vice-versa), every subsequent run is clean without
+    requiring the user to re-run setup.  The corrected profile is written back
+    immediately so the fix is durable.
+
+    Runs on every load — it's a no-op when the keywords are already clean.
+    """
+    analysis = profile.get('ai_analysis', {})
+    original = analysis.get('hard_reject_keywords', [])
+    if not original:
+        return
+
+    cleaned = [
+        kw for kw in original
+        if kw.lower().strip() not in _LEVEL_WORDS_NEVER_REJECT
+    ]
+
+    removed = [kw for kw in original if kw not in cleaned]
+    if removed:
+        print(f"   🛡️  Sanitized hard_reject_keywords — removed level words: {removed}")
+        analysis['hard_reject_keywords'] = cleaned
+        save_user_profile(profile)
 
 
 def load_market_intelligence():
@@ -566,12 +623,24 @@ def _stem_set(text):
     return {_stem_word(w) for w in re.findall(r"[a-zA-Z]+", text.lower())}
 
 
-# Seniority words stripped from signals before matching — 'Junior AI Engineer'
-# should match 'Senior AI Engineer'; the level in a signal is user context,
-# not a hard filter on the title.
+# Words stripped from signals before stem-matching so that a signal phrase
+# like "Junior AI Engineer" or "Senior Python Developer" still matches job
+# titles that don't carry the same level word.
+#
+# ONLY put words here that are genuinely noise regardless of who is
+# searching — i.e. words whose presence/absence should never block a match.
+# Words that describe what a candidate IS TARGETING (junior, entry, associate)
+# must NOT be here: stripping 'juni' would make "Junior Software Engineer"
+# match senior postings, flooding a fresh-grad's queue with irrelevant results.
+#
+# Safe to strip  → level words that appear on BOTH sides of the market and
+#                  add no discriminating information (senior, lead, head,
+#                  principal, staff, mid).
+# Must NOT strip → level words that a candidate specifically targets
+#                  (junior, entry-level, associate — handled in
+#                  _INTERNSHIP_NEVER_REJECT and the Gemini prompts instead).
 _SENIORITY_STEMS = frozenset({
-    'juni', 'seni', 'lead', 'head', 'principal',
-    'staff', 'associat', 'entri', 'mid', 'intern',
+    'seni', 'lead', 'head', 'principal', 'staff', 'mid',
 })
 
 # Human-readable abbreviation definitions. _ABBREV_GROUPS is built
@@ -648,9 +717,20 @@ def _normalize_stems(stems: set) -> set:
 
 
 def _phrase_matches(signal_phrase: str, title_stems: set) -> bool:
-    """True when every meaningful stem in the signal is satisfied by the
-    normalized title stems. Seniority words are stripped from signals,
+    """True when the signal and the title stems overlap enough to be
+    considered the same role. Seniority words are stripped from signals,
     abbreviations and role synonyms are expanded on both sides.
+
+    Checks BOTH directions of the subset relationship:
+    - signal stems ⊆ title stems (e.g. signal "Developer" matches title
+      "Senior Python Developer")
+    - title stems ⊆ signal stems (e.g. signal "Machine Learning Engineer"
+      matches a job posted under the shortened title "Machine Learning",
+      and signal "Software Engineer" matches title "Software")
+    A signal that is a strict superset of a short job title is still the
+    same role — job titles are often abbreviated by employers, so requiring
+    the signal to be entirely contained in the title silently rejected
+    every shortened posting.
 
     Special case: if the signal is made up *entirely* of seniority words
     (e.g. "Intern", "Internship"), stripping leaves nothing and the signal
@@ -664,9 +744,114 @@ def _phrase_matches(signal_phrase: str, title_stems: set) -> bool:
         # still match titles that contain those words (e.g. "Intern" matches
         # "Marketing Intern", "IT Internship", etc.)
         sig_stems = raw_stems
-    if not sig_stems:
+    if not sig_stems or not title_stems:
         return False
-    return _normalize_stems(sig_stems).issubset(_normalize_stems(title_stems))
+
+    norm_sig = _normalize_stems(sig_stems)
+    norm_title = _normalize_stems(title_stems)
+    return norm_sig.issubset(norm_title) or norm_title.issubset(norm_sig)
+
+
+def _validate_relevant_signals(profile: dict) -> None:
+    """Remove relevant_signals that can never match any job title, without
+    relying on a hardcoded list of "valid" role words.
+
+    The problem: the prompt tells Gemini not to put skill names (e.g.
+    "TensorFlow", "PyTorch", "BERT") in relevant_signals, but there's no
+    code-level guard, so a non-deterministic Gemini response can slip one
+    in. If that happens, Stage 1 filtering (is_good_match) requires only
+    ONE signal to match — so a single bad signal alone won't block
+    everything as long as other good signals exist. The real risk is
+    smaller than "zero jobs pass" in practice, but a signal that never
+    matches anything is still dead weight worth flagging/removing.
+
+    A hardcoded whitelist of role-word stems (develop, engine, analyst...)
+    would itself be wrong: a candidate targeting "Quant Researcher",
+    "Actuary", "Radiologist", or "Pharmacist" would have those legitimate
+    signals stripped just because they're not tech-role words.
+
+    Instead we check each signal against the candidate's OWN suggested_roles
+    (from ai_analysis) — which are already known-good job-title-shaped
+    strings — using the exact same stem-matching engine that
+    is_good_match() uses. A signal is only removed if it matches literally
+    NONE of the candidate's own suggested roles or primary_roles-derived
+    signals AND fails a basic sanity check (it's not itself a plausible
+    role-shaped phrase). This is self-referential and works identically for
+    any user, any domain, any language of role title, with no hardcoded
+    vocabulary.
+    """
+    analysis = profile.get('ai_analysis', {})
+    signals = analysis.get('relevant_signals', [])
+    if not signals:
+        return
+
+    # Reference set: role-shaped strings we already trust, because they were
+    # either explicitly generated as job titles (suggested_roles) or were
+    # added by _sync_relevant_signals from strategy['primary_roles'] /
+    # ['secondary_roles'] earlier in this same signals list. We use
+    # suggested_roles specifically since it's the one field always present
+    # from setup.py/regenerate_ai_analysis and is documented (in the Gemini
+    # prompt) to be actual job titles, not skill names.
+    reference_roles = analysis.get('suggested_roles', [])
+    if not reference_roles:
+        # Nothing to validate against — skip rather than risk false removals.
+        return
+    reference_stem_sets = [_stem_set(r) for r in reference_roles if r]
+
+    def _looks_like_product_name(signal: str) -> bool:
+        # High-confidence structural markers of a framework/library/product
+        # name rather than a role word — these patterns essentially never
+        # appear in an actual job title token: internal capitalization
+        # ("PyTorch", "TensorFlow", "GraphQL"), a dot ("React.js", "Node.js"),
+        # digits fused into the word ("Python3", "GPT4", "Web3"), or a
+        # version-style token. This is a structural check on the string's
+        # shape, not a vocabulary lookup, so it's the same for every domain.
+        stripped = signal.strip()
+        if any(ch.isdigit() for ch in stripped):
+            return True
+        if '.' in stripped:
+            return True
+        # Internal capital letter after the first character, with no spaces
+        # (e.g. "PyTorch", "TensorFlow", "GraphQL") — single-word CamelCase.
+        if ' ' not in stripped and len(stripped) > 3:
+            inner = stripped[1:]
+            if any(c.isupper() for c in inner) and not stripped.isupper():
+                return True
+        return False
+
+    def _is_role_shaped(signal: str) -> bool:
+        # A signal is "role-shaped" if it stem-matches at least one of the
+        # candidate's own known-good suggested roles, OR if it's a
+        # multi-word phrase (skill names dumped by Gemini are almost always
+        # single tokens or product names — genuine role phrases like
+        # "Junior AI Engineer" are virtually always 2+ words). A single-word
+        # signal that matches no reference role is only removed if it also
+        # structurally resembles a product/framework name — otherwise it's
+        # left alone, since a small suggested_roles sample can't cover every
+        # legitimate single-word role title (e.g. "Actuary", "Pharmacist",
+        # "Radiologist") and a false removal is worse than a rare miss.
+        sig_stems = _stem_set(signal)
+        if not sig_stems:
+            return False
+        if any(_phrase_matches(signal, ref_stems) for ref_stems in reference_stem_sets):
+            return True
+        # Genuinely multi-word (space-separated) phrases get the benefit of
+        # the doubt — role titles vary more than a small suggested_roles
+        # sample can cover. A single fused token that merely *stems* into
+        # multiple pieces (e.g. "Node.js" -> {node, js}) does NOT count as
+        # multi-word here, since that's exactly the product-name shape we're
+        # trying to catch.
+        if ' ' in signal.strip():
+            return True
+        return not _looks_like_product_name(signal)
+
+    cleaned = [s for s in signals if _is_role_shaped(s)]
+    removed = [s for s in signals if s not in cleaned]
+
+    if removed:
+        print(f"   🛡️  Filtered relevant_signals — likely skill names, not job-title words: {removed}")
+        analysis['relevant_signals'] = cleaned
+        save_user_profile(profile)
 
 
 def is_good_match(job_title, job_description, strategy, extra_signals=None,
@@ -687,7 +872,7 @@ def is_good_match(job_title, job_description, strategy, extra_signals=None,
     combined = job_title.lower()
 
     for kw in hard_reject:
-        if kw and kw in combined:
+        if kw and re.search(r'\b' + re.escape(kw) + r'\b', combined):
             print(f"   ⛔ Hard rejected: {job_title}")
             return False
 
