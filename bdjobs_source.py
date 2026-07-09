@@ -33,7 +33,7 @@ from datetime import datetime, timedelta
 from playwright.async_api import async_playwright
 from dotenv import load_dotenv
 
-from cv_brain import get_search_queries, is_good_match, flush_match_queue, score_job_match, rewrite_queries_for_bdjobs
+from cv_brain import get_search_queries, is_good_match, flush_match_queue, score_job_match, rewrite_queries_for_bdjobs, load_user_profile
 from search_memory import save_search_result
 from input_utils import wait_for_enter_with_timeout
 
@@ -536,11 +536,17 @@ async def run_bdjobs_search(queries=None, strategy=None, dry_run=False, explore=
         # bdjobs has no remote/location filter — searching the same role once
         # per location in `queries` (e.g. once for 'Remote', once for 'Dhaka')
         # would just hit the identical URL twice and burn search slots for
-        # nothing. Dedupe by job_title only, and hardcode location to Dhaka
-        # since that's where bdjobs listings actually are.
+        # nothing, so we dedupe by job_title only; the search itself doesn't
+        # need a location. But the LOCATION RECORDED IN search_memory should
+        # still reflect the user's real city, not a hardcoded 'Dhaka' —
+        # otherwise a non-Dhaka user's real bdjobs performance history gets
+        # filed under a location key filter_smart_queries() never looks up,
+        # and stays 'insufficient_data' forever no matter how many searches
+        # actually ran (see BUG-10 in the audit).
         # No cap — bdjobs has no bot-detection risk so every role gets searched.
+        user_city = load_user_profile().get('city', 'Dhaka')
         unique_titles = list(dict.fromkeys(job_title for job_title, _ in queries))
-        run_queries = [(title, 'Dhaka') for title in unique_titles]
+        run_queries = [(title, user_city) for title in unique_titles]
         print(f"\n🎯 Running {len(run_queries)} bdjobs searches this session (all roles, no cap)\n")
 
         candidates = []  # jobs that passed Stage 1 + got a Stage 3 score
