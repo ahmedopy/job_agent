@@ -1,0 +1,32 @@
+# Market Intelligence — Bangladesh
+# Refined from real discovery data on 10/07/2026
+
+MARKET INTELLIGENCE FILE: BANGLADESH (ELECTRICAL/ADMINISTRATIVE)
+
+1. HIGH YIELD — SEARCH EVERY RUN
+- Sub-Assistant Engineer (Electrical): The most robust pipeline. High relevance on Bdjobs (35 avg) and consistent on LinkedIn.
+- Junior Electrical Design Engineer: Strong volume of relevant hits on both platforms.
+- Electrical Site Supervisor: Good activity on both platforms; reliable, though LinkedIn volume is lower than Bdjobs.
+- Operations Assistant: Surprisingly strong relevance for a non-technical pivot, especially on Bdjobs.
+
+2. MODERATE YIELD — SEARCH OCCASIONALLY
+- Electrical Maintenance Technician: Bdjobs has high search volume, but low relevance conversion. Keep as a secondary search.
+- Field Service Technician: Good volume, but low relevance (high noise). Use Bdjobs primarily; LinkedIn results are sparse.
+- Customer Support Representative (Technical): Moderate yield; useful as a backup for when core engineering roles are quiet.
+
+3. LOW YIELD — SKIP ON BDJOBS
+- Technical Instructor (Vocational): Bdjobs returns high volume (51 avg) but almost zero relevant matches. Skip on Bdjobs, focus strictly on personal networking or specialized vocational institutes.
+
+4. NEVER SEARCH
+- Office Administrator: Consistently poor performance (0.0 relevant hits) on both platforms. This role does not align with current candidate filtering or market demand for this profile.
+
+5. PLATFORM NOTES
+- Bdjobs Advantage: Superior for technical/field roles like "Sub-Assistant Engineer" and "Operations Assistant." Use this as the primary engine for engineering-heavy titles.
+- LinkedIn Advantage: Better quality-to-noise ratio for "Junior Electrical Design Engineer" and "Electrical Site Supervisor." Use LinkedIn to find more specific, white-collar engineering roles.
+- Noise Warning: Bdjobs is prone to "keyword stuffing" for "Electrical Maintenance Technician" and "Field Service Technician"—expect high result counts but low actual job matches.
+
+6. STRATEGY NOTES
+- Technical Priority: Focus 90% of search effort on the "Sub-Assistant Engineer" and "Junior Electrical Design Engineer" titles. These are the candidate's core value propositions.
+- Administrative Pivot: The "Office Administrator" search is currently a waste of API credits; remove from automated rotation.
+- Location: All searches must remain locked to "Dhaka" as per candidate constraints. 
+- Skill Utilization: The candidate's soft skills (Communication, Teaching, Organization) are currently under-leveraged in the automated search. Consider adding a "Graduate Trainee" or "Management Trainee (Technical)" string in the next sprint to bridge the gap between their engineering degree and admin/org skills.

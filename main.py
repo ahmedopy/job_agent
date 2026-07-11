@@ -1,9 +1,36 @@
+import sys
+import os
+import argparse
+
+# ── User directory resolution ──────────────────────────────────────────────
+# Must happen before any relative-path file I/O or module imports that touch
+# the filesystem, so every 'seen_jobs.json', 'user_profile.json', etc. that
+# the codebase opens as a bare filename resolves inside the user's own directory.
+_parser = argparse.ArgumentParser(add_help=False)
+_parser.add_argument('--user', default=None,
+                     help='Path to user data directory (e.g. users/opy). '
+                          'If omitted the current working directory is used.')
+_args, _ = _parser.parse_known_args()
+
+if _args.user:
+    user_dir = os.path.abspath(_args.user)
+    if not os.path.isdir(user_dir):
+        print(f"❌  --user directory not found: {user_dir}")
+        sys.exit(1)
+    os.chdir(user_dir)
+    print(f"📁 Running as user: {os.path.basename(user_dir)}  ({user_dir})")
+
+# Load .env from user directory immediately — BEFORE any other module imports.
+# cv_brain.py, setup.py, etc. all call load_dotenv() at module level, which
+# only works if the correct .env is already in the environment by then.
+from dotenv import load_dotenv
+load_dotenv(os.path.join(os.getcwd(), '.env'), override=True)
+
 import time
 import schedule
 import random
 import threading
 import json
-import os
 from interview_detector import scan_for_interviews, mark_email_read
 from notifier import notify_and_confirm
 from calendar_handler import add_to_calendar
@@ -246,4 +273,18 @@ def start_agent():
 
 
 if __name__ == '__main__':
+    # Auto-run setup if this user directory has no profile yet.
+    # This means `python main.py --user users/alice` is all you ever need —
+    # first run does setup, subsequent runs go straight to the agent.
+    if not os.path.exists('user_profile.json'):
+        print("📋 No profile found for this user — running setup wizard first...\n")
+        from setup import setup_wizard
+        setup_wizard()
+        # After setup the profile exists; fall through to start_agent()
+        # only if setup completed (setup_wizard() saves the file on success).
+        if not os.path.exists('user_profile.json'):
+            print("\n⚠️  Setup did not complete — exiting.")
+            sys.exit(0)
+        print("\n✅ Setup complete — starting agent...\n")
+
     start_agent()
