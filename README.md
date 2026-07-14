@@ -38,7 +38,7 @@ two independent pipelines:
 - **bdjobs.com** — searches, filters by title relevance, fetches the full
   description for anything that passes, has Gemini score it 0–100 against
   your profile, and opens *apply-online* tabs only for the top-scoring
-  matches (score ≥ 55), capped at 3 tabs per run. Already-seen bdjobs IDs
+  matches (score ≥ 40). Already-seen bdjobs IDs
   are persisted separately (`seen_jobs_bdjobs.json`) and expire after 14
   days by default, since listings cycle off the platform. You still fill in
   the final form and click Apply yourself — the agent never submits on your
