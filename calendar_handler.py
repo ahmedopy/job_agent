@@ -1,11 +1,12 @@
 from datetime import datetime, timedelta
 import json
+import os
 import pytz
 from gmail_handler import get_service
 from input_utils import read_input_with_timeout, DEFAULT_TIMEOUT_SECONDS
 
 
-PROFILE_FILE = 'user_profile.json'
+PROFILE_FILE = os.path.join(os.getcwd(), 'user_profile.json')
 _FALLBACK_TIMEZONE = 'UTC'
 
 

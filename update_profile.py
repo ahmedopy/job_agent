@@ -1,12 +1,31 @@
+import sys
 import os
+import argparse
+
+# ── User directory resolution — must happen before any other import that
+# touches the filesystem or reads env vars (same pattern as main.py).
+_parser = argparse.ArgumentParser(add_help=False)
+_parser.add_argument('--user', default=None)
+_args, _ = _parser.parse_known_args()
+
+if _args.user:
+    _user_dir = os.path.abspath(_args.user)
+    if not os.path.isdir(_user_dir):
+        print(f"❌  --user directory not found: {_user_dir}")
+        sys.exit(1)
+    os.chdir(_user_dir)
+
+# Load .env from user directory explicitly BEFORE any other import that
+# calls os.getenv() at module level (google.genai client, cv_brain, etc.)
+from dotenv import load_dotenv
+load_dotenv(os.path.join(os.getcwd(), '.env'), override=True)
+
 import json
 import re
 from google import genai
-from dotenv import load_dotenv
 
-load_dotenv()
 client = genai.Client(api_key=os.getenv('GEMINI_API_KEY'))
-PROFILE_FILE = 'user_profile.json'
+PROFILE_FILE = os.path.join(os.getcwd(), 'user_profile.json')
 
 
 def load_profile():
@@ -23,15 +42,8 @@ def save_profile(profile, reset_phase=True):
     print("\n✅ Profile updated successfully!")
 
     if not reset_phase:
-        # Caller explicitly opted out of a discovery reset (e.g. option 6,
-        # "Regenerate market intelligence" — resetting there would kick off
-        # a full discovery+refinement sweep that immediately overwrites the
-        # freshly-written intel file, making the regeneration pointless).
         return
 
-    # Reset agent phase so discovery + refinement rerun against the new profile.
-    # filter_smart_queries() and market_intelligence are grounded in the OLD
-    # profile's data — a profile change invalidates that baseline.
     try:
         from discovery import load_agent_state, save_agent_state, get_profile_hash
         state = load_agent_state()
@@ -101,7 +113,6 @@ def update_interests(profile):
         profile['interests'] = '\n'.join(lines[:-1]).strip()
         print(f"\n✅ Interests updated")
 
-    # Regenerate AI analysis with new interests
     regen = input("\nRegenerate AI analysis with new interests? (y/n): ").strip().lower()
     if regen == 'y':
         regenerate_ai_analysis(profile)
@@ -222,7 +233,6 @@ Do NOT include generic advice — be specific to {country}."""
 
     except Exception as e:
         print(f"❌ Regeneration failed: {e}")
-        # Don't use hardcoded fallback — just leave existing file
         print("   Keeping existing market intelligence file.")
 
     return profile
@@ -234,11 +244,14 @@ def view_full_profile(profile):
     print("="*60)
     print(json.dumps({
         k: v for k, v in profile.items()
-        if k not in ('cv_text',)  # Skip CV text — too long
+        if k not in ('cv_text',)
     }, indent=2))
 
 
 def main():
+    if _args.user:
+        print(f"📁 Running as user: {os.path.basename(os.getcwd())}  ({os.getcwd()})")
+
     profile = load_profile()
 
     while True:
@@ -262,9 +275,6 @@ def main():
             save_profile(profile)
         elif choice == '6':
             profile = regenerate_market_intelligence(profile)
-            # reset_phase=False: a market-intel regen doesn't invalidate the
-            # profile itself, and resetting would kick off a discovery sweep
-            # that immediately overwrites the file we just wrote.
             save_profile(profile, reset_phase=False)
         elif choice == '7':
             view_full_profile(profile)

@@ -3,7 +3,7 @@ import os
 from datetime import datetime
 
 
-TRACKER_FILE = 'applications.json'
+TRACKER_FILE = os.path.join(os.getcwd(), 'applications.json')
 
 def track_application(data):
     applications = []

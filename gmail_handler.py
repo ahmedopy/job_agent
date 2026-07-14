@@ -15,8 +15,9 @@ def get_service():
     creds = None
 
     # Load saved login if exists
-    if os.path.exists('token.pickle'):
-        with open('token.pickle', 'rb') as token:
+    token_path = os.path.join(os.getcwd(), 'token.pickle')
+    if os.path.exists(token_path):
+        with open(token_path, 'rb') as token:
             creds = pickle.load(token)
 
     # If no valid login, ask user to log in
@@ -25,11 +26,11 @@ def get_service():
             creds.refresh(Request())
         else:
             flow = InstalledAppFlow.from_client_secrets_file(
-                'credentials.json', SCOPES)
+                os.path.join(os.getcwd(), 'credentials.json'), SCOPES)
             creds = flow.run_local_server(port=0)
 
         # Save login for next time
-        with open('token.pickle', 'wb') as token:
+        with open(token_path, 'wb') as token:
             pickle.dump(creds, token)
 
     gmail = build('gmail', 'v1', credentials=creds)

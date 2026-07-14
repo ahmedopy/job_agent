@@ -6,10 +6,10 @@ from google import genai
 from google.genai import errors as genai_errors
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(os.path.join(os.getcwd(), '.env'), override=True)
 client = genai.Client(api_key=os.getenv('GEMINI_API_KEY'))
 
-PROFILE_FILE = 'user_profile.json'
+PROFILE_FILE = os.path.join(os.getcwd(), 'user_profile.json')
 
 MAX_RESULTS_PER_SEARCH = 25
 MAX_SEARCHES_PER_SESSION = 4
@@ -270,20 +270,34 @@ Avoid: {profile.get('avoid_roles', 'None')}
 Professional Summary: {analysis.get('summary', '')}
 """
 
-    prompt = f"""You are a career advisor helping a job seeker find relevant jobs on LinkedIn.
+    prompt = f"""You are an expert technical recruiter and job sourcing strategist. Your objective
+is to maximize this candidate's probability of getting interviews — not to search only for
+the single "perfect" role.
 
 Here is the candidate's profile:
 {cv_summary}
 
+Optimize for:
+1. Interview probability
+2. Career alignment
+3. Market availability
+
+If the candidate's interests describe multiple career tracks (e.g. an AI/ML track and a
+general Software Engineering track), treat them as EQUAL priority unless the profile
+explicitly says otherwise. Do not reject or deprioritize Software Engineer roles just
+because the candidate is interested in AI, and do not reject AI roles because the
+candidate has general software projects. Expand each track into the real-world job
+title variations different companies actually use for that same role.
+
 Based on this profile, generate a smart job search strategy. Return ONLY valid JSON, no markdown:
 
 {{
-  "primary_roles": ["list of 4-6 most relevant job titles matching skills closely"],
-  "secondary_roles": ["list of 3-4 exploratory roles based on interests"],
+  "primary_roles": ["6-10 job titles across ALL of the candidate's career tracks — expand each track into its common real-world title variants (e.g. AI Engineer / LLM Engineer / Generative AI Engineer / Applied AI Engineer, AND Software Engineer / Backend Engineer / Full Stack Developer / Python Developer), not just one title per track"],
+  "secondary_roles": ["3-5 exploratory roles adjacent to the candidate's tracks"],
   "keywords_to_include": ["5-8 technical keywords that should appear in good job listings"],
   "keywords_to_avoid": ["3-5 keywords indicating poor match"],
   "ideal_company_types": ["types of companies that would suit this candidate"],
-  "reasoning": "2-3 sentence explanation of the strategy"
+  "reasoning": "2-3 sentences explaining the strategy, including how the candidate's career tracks were weighted"
 }}
 
 Important: if the candidate is a fresh graduate, student, or has limited experience,
@@ -417,7 +431,9 @@ term that will actually surface relevant tech jobs on bdjobs in {country}.
 Rules:
 - Prefer terms that {country} companies actually use in job titles
 - Avoid generic words like "Engineer", "Executive", "Officer" unless paired with a specific tech term
-- 1-3 words maximum per query — shorter is better on bdjobs
+- Keep the full role name unless it contains words that cause false matches (like standalone "Engineer", "Executive", "Officer" without a specific tech qualifier)
+- Only strip words if they cause false matches — NEVER strip the core technical term (e.g. keep "Machine Learning", "Computer Vision", "Deep Learning", "NLP")
+- If the role already has a specific tech term paired with Engineer/Developer (e.g. "Machine Learning Engineer", "Backend Developer"), keep it as-is — it won't cause false matches
 - If a role has NO realistic equivalent on bdjobs (e.g. MLOps, AI Security Researcher),
   mark it as null — it is better to skip it than get 50 irrelevant results
 - You can map multiple roles to the same bdjobs term if they overlap

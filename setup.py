@@ -6,11 +6,27 @@ import pytz
 from google import genai
 from dotenv import load_dotenv
 
-load_dotenv()
+# ── User folder resolution ─────────────────────────────────────────────────
+# Accept --user <path> so each user's .env, profile, and market intelligence
+# stay inside their own folder (e.g. users\opy) instead of the project root.
+_user_dir = '.'
+for i, arg in enumerate(sys.argv[1:], 1):
+    if arg == '--user' and i < len(sys.argv):
+        _user_dir = sys.argv[i + 1]
+        break
+    elif arg.startswith('--user='):
+        _user_dir = arg.split('=', 1)[1]
+        break
+
+_user_dir = os.path.abspath(_user_dir)
+os.makedirs(_user_dir, exist_ok=True)
+
+# Load .env from the user folder, not the project root
+load_dotenv(os.path.join(_user_dir, '.env'))
 client = genai.Client(api_key=os.getenv('GEMINI_API_KEY'))
 
-PROFILE_FILE = 'user_profile.json'
-MARKET_INTEL_DIR = 'market_intelligence'
+PROFILE_FILE = os.path.join(_user_dir, 'user_profile.json')
+MARKET_INTEL_DIR = os.path.join(_user_dir, 'market_intelligence')
 
 
 def clear():
@@ -111,12 +127,12 @@ def analyze_cv_with_ai(cv_text, interests):
     """Use Gemini to extract structured info from CV"""
     print("\n   Analyzing your CV with AI...")
 
-    prompt = f"""Analyze this CV and extract structured information.
+    prompt = f"""Analyze this CV and the candidate's stated interests to extract structured information.
 
 CV Text:
 {cv_text}
 
-Additional Interests (not in CV):
+Candidate's stated interests and preferences (raw text — interpret intent, do not copy verbatim):
 {interests}
 
 Return ONLY valid JSON, no markdown:
@@ -128,6 +144,15 @@ Return ONLY valid JSON, no markdown:
   "relevant_signals": ["15-25 words/phrases that appear in actual JOB TITLES for this person — not skill names or CV keywords. These are words the agent uses to filter job title strings, so they must be words that actually appear in job titles. Include: role words (Developer, Engineer, Analyst, Researcher, Intern), tech-specific title phrases (React Developer, Python Engineer, ML Engineer, Data Analyst, Full Stack Developer, Software Engineer, AI Engineer), and entry-level variants (Junior Developer, Graduate Trainee, Intern). If experience_level is fresh_graduate, include intern and trainee variants. Do NOT include: skill names like Neural Networks, Unsupervised Learning, MERN Stack, Model Optimization — these appear in job descriptions, never in job titles."],
   "hard_reject_keywords": ["10-15 keywords indicating clearly irrelevant roles for this person. IMPORTANT: never include career-level words such as 'junior', 'entry', 'entry-level', 'associate', 'fresher', 'graduate', 'trainee', 'intern', 'internship', or 'senior' here — these describe seniority, not role fit, and including them would silently block entire categories of jobs the candidate should be seeing. Only include domain/function words that are genuinely irrelevant (e.g. 'sales', 'hr', 'accounting', 'driver', 'nurse') for THIS candidate's profile."],
   "suggested_roles": ["5-6 most suitable job titles based on CV and interests. If experience_level is fresh_graduate or the candidate otherwise has limited professional experience, at least 1-2 of these MUST be internship/trainee variants of their core roles (e.g. 'Machine Learning Intern', 'Software Engineering Internship', 'Data Science Trainee') — derived from THIS candidate's own stack/interests, not generic titles. This field is used directly as a fallback search query list if the main strategy generator fails, so it must independently reflect internship suitability rather than relying on relevant_signals alone. Omit internship variants entirely if the candidate already has significant professional experience."],
+  "career_tracks": [
+    {{
+      "name": "short track label derived from the candidate's skills and interests (e.g. 'AI / LLM Engineering', 'Software Engineering', 'Data Science')",
+      "priority": "integer 1-100 — distribute across tracks based on how much of the CV and interests actually supports each; two equally strong tracks both get 50",
+      "target_roles": ["4-6 real job title variants companies actually use for this track — derived from THIS candidate's stack, not generic"]
+    }}
+  ],
+  "employment_types": ["list only types the candidate is open to, inferred from experience level and stated preferences — e.g. Full-time, Internship, Trainee, Contract"],
+  "company_preference": ["2-4 company types that genuinely match this candidate's profile and stated interests"],
   "summary": "2 sentence professional summary of the candidate"
 }}"""
 
@@ -328,6 +353,19 @@ def setup_wizard():
     # Generate market intelligence for their country
     market_intel_file = load_market_intelligence_for_country(country)
 
+    # Build structured interests from AI analysis (career_tracks, employment_types,
+    # company_preference). Gemini derives these from the CV + raw user text, so
+    # the agent always sees clean structured intent rather than the user's verbatim
+    # phrasing (which may contain contradictory or over-restrictive language).
+    structured_interests = {
+        "primary_goal": "Maximize probability of getting a suitable technical job opportunity.",
+        "career_tracks": cv_analysis.pop("career_tracks", []),
+        "employment_types": cv_analysis.pop("employment_types", ["Full-time"]),
+        "company_preference": cv_analysis.pop("company_preference", []),
+    }
+    # Keep raw text for reference / re-analysis, but not as the live search input
+    raw_interests_text = interests
+
     # Build final profile
     profile = {
         "name": name,
@@ -337,7 +375,8 @@ def setup_wizard():
         "timezone": timezone,
         "phone": phone,
         "cv_text": cv_text,
-        "interests": interests,
+        "interests": structured_interests,
+        "raw_interests_text": raw_interests_text,
         "avoid_roles": avoid_roles,
         "locations": locations,
         "open_to_remote": open_to_remote,

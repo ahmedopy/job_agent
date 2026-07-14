@@ -12,13 +12,13 @@ from input_utils import wait_for_enter_with_timeout, DEFAULT_TIMEOUT_SECONDS
 
 
 
-load_dotenv()
+load_dotenv(os.path.join(os.getcwd(), '.env'), override=True)
 
 LINKEDIN_EMAIL = os.getenv('LINKEDIN_EMAIL')
 LINKEDIN_PASSWORD = os.getenv('LINKEDIN_PASSWORD')
 
 # Store found jobs so we don't show duplicates
-SEEN_JOBS_FILE = 'seen_jobs.json'
+SEEN_JOBS_FILE = os.path.join(os.getcwd(), 'seen_jobs.json')
 
 SOURCE_NAME = 'linkedin'
 

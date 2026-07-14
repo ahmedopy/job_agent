@@ -7,7 +7,7 @@ from gmail_handler import get_service
 from cv_brain import _call_gemini
 from input_utils import read_input_with_timeout, DEFAULT_TIMEOUT_SECONDS
 
-load_dotenv()
+load_dotenv(os.path.join(os.getcwd(), '.env'), override=True)
 
 
 def create_confirmation_email(interview_details):
@@ -21,7 +21,7 @@ def create_confirmation_email(interview_details):
     original_subject = interview_details['subject']
     # Load name from user profile (single source of truth — no env var fallback)
     try:
-        with open('user_profile.json', 'r') as f:
+        with open(os.path.join(os.getcwd(), 'user_profile.json'), 'r') as f:
             profile = json.load(f)
         your_name = profile.get('name')
     except (FileNotFoundError, json.JSONDecodeError):

@@ -45,10 +45,10 @@ from dotenv import load_dotenv
 # could burst past the free-tier 15 req/min limit when both ran close together.
 from cv_brain import _call_gemini
 
-load_dotenv()
+load_dotenv(os.path.join(os.getcwd(), '.env'), override=True)
 
-AGENT_STATE_FILE  = 'agent_state.json'
-PROFILE_FILE      = 'user_profile.json'
+AGENT_STATE_FILE  = os.path.join(os.getcwd(), 'agent_state.json')
+PROFILE_FILE      = os.path.join(os.getcwd(), 'user_profile.json')
 CHROME_PORT       = os.getenv('CHROME_DEBUG_PORT', '9222')
 
 # How many broad combos to generate during discovery

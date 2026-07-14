@@ -2,7 +2,7 @@ import json
 import os
 from datetime import datetime
 
-SEARCH_MEMORY_FILE = 'search_memory.json'
+SEARCH_MEMORY_FILE = os.path.join(os.getcwd(), 'search_memory.json')
 
 
 def load_search_memory():

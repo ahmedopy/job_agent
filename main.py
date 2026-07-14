@@ -38,7 +38,7 @@ from confirmation_sender import preview_and_send
 from tracker import track_application
 from search_memory import backfill_classifications
 
-PROCESSED_IDS_FILE = 'processed_ids.json'
+PROCESSED_IDS_FILE = os.path.join(os.getcwd(), 'processed_ids.json')
 
 
 def load_processed_ids():
@@ -276,13 +276,13 @@ if __name__ == '__main__':
     # Auto-run setup if this user directory has no profile yet.
     # This means `python main.py --user users/alice` is all you ever need —
     # first run does setup, subsequent runs go straight to the agent.
-    if not os.path.exists('user_profile.json'):
+    if not os.path.exists(os.path.join(os.getcwd(), 'user_profile.json')):
         print("📋 No profile found for this user — running setup wizard first...\n")
         from setup import setup_wizard
         setup_wizard()
         # After setup the profile exists; fall through to start_agent()
         # only if setup completed (setup_wizard() saves the file on success).
-        if not os.path.exists('user_profile.json'):
+        if not os.path.exists(os.path.join(os.getcwd(), 'user_profile.json')):
             print("\n⚠️  Setup did not complete — exiting.")
             sys.exit(0)
         print("\n✅ Setup complete — starting agent...\n")

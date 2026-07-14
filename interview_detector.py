@@ -1,12 +1,13 @@
 import json
 import re
+import os
 from cv_brain import _call_gemini
 from dotenv import load_dotenv
 from gmail_handler import get_service
 from email_reader import read_emails
 
 
-load_dotenv()
+load_dotenv(os.path.join(os.getcwd(), '.env'), override=True)
 
 
 def _mark_email_read(gmail, email_id):
@@ -114,7 +115,7 @@ def scan_for_interviews():
     """
     print("🔍 Scanning unread emails for interview invitations...\n")
     gmail, _ = get_service()
-    emails = read_emails(max_results=20, q='is:unread category:primary')
+    emails = read_emails(max_results=20, q='is:unread (category:primary OR in:spam)')
 
     if not emails:
         print("No unread emails found in Primary inbox.")

@@ -8,8 +8,8 @@ set "USER_DIR=%AGENT_DIR%users\shanto"
 
 set "CHROME_SESSION_DIR=C:\chrome_shanto_session"
 set "CHROME_PORT=9223"
-if exist "%USER_DIR%\.env" (
-    for /f "usebackq tokens=1,2 delims==" %%A in ("%USER_DIR%\.env") do (
+if exist "%USER_DIR%\users\shanto\.env" (
+    for /f "usebackq tokens=1,2 delims==" %%A in ("%USER_DIR%\users\shanto\.env") do (
         if "%%A"=="CHROME_SESSION_DIR" set "CHROME_SESSION_DIR=%%B"
         if "%%A"=="CHROME_DEBUG_PORT" set "CHROME_PORT=%%B"
     )

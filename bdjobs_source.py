@@ -37,10 +37,10 @@ from cv_brain import get_search_queries, is_good_match, flush_match_queue, score
 from search_memory import save_search_result
 from input_utils import wait_for_enter_with_timeout
 
-load_dotenv()
+load_dotenv(os.path.join(os.getcwd(), '.env'), override=True)
 
 CHROME_PORT = os.getenv('CHROME_DEBUG_PORT', '9222')
-SEEN_JOBS_BDJOBS_FILE = 'seen_jobs_bdjobs.json'
+SEEN_JOBS_BDJOBS_FILE = os.path.join(os.getcwd(), 'seen_jobs_bdjobs.json')
 # bdjobs listings typically stay live ~30 days, but this pool is small per
 # title (~50 results) with slow turnover, so marking everything "seen"
 # forever means Stage 1 sees 0 new candidates run after run. Expiring
@@ -48,8 +48,7 @@ SEEN_JOBS_BDJOBS_FILE = 'seen_jobs_bdjobs.json'
 # re-applied-to (score_job_match / apply-tab logic is unaffected by this),
 # just re-evaluated in case scoring criteria (profile, strategy) changed.
 SEEN_JOBS_EXPIRY_DAYS = int(os.getenv('BDJOBS_SEEN_EXPIRY_DAYS', '14'))
-MAX_TABS_PER_SESSION = 3       # hard cap — never open more than this many apply tabs
-MIN_SCORE_TO_OPEN_TAB = 55     # only open a tab for genuinely good matches — a bad session opens 0 tabs, not "the least-bad option"
+MIN_SCORE_TO_OPEN_TAB = 40   # only open a tab for genuinely good matches — a bad session opens 0 tabs, not "the least-bad option"
 
 SOURCE_NAME = 'bdjobs'
 
@@ -67,7 +66,7 @@ BDJOBS_ACCOUNT_HOME_URL = "https://mybdjobs.bdjobs.com/jobseeker-panel/jobseeker
 
 
 def build_search_url(query):
-    return f"https://bdjobs.com/h/jobs?qOT=&txtsearch={quote(query)}&lang=en"
+    return f"https://bdjobs.com/h/jobs?txtsearch={quote(query)}&expRange=&qOT=0&hidJobSearch=jobsearch&lang=en"
 
 
 def build_details_url(job_id):
@@ -448,6 +447,13 @@ async def fetch_job_details(page, job_id):
 
 async def open_apply_tab(context, job):
     try:
+        # Open details page first so the user can read the description
+        # and decide on expected salary before filling the apply form
+        details_url = job.get('details_url', f"https://bdjobs.com/h/details/{job['job_id']}")
+        details_tab = await context.new_page()
+        await details_tab.goto(details_url)
+
+        # Then open the apply page right beside it
         tab = await context.new_page()
         await tab.goto(build_apply_url(job['job_id']))
         await asyncio.sleep(2)
@@ -520,18 +526,23 @@ async def run_bdjobs_search(queries=None, strategy=None, dry_run=False, explore=
         elif dry_run:
             print("\n🧪 DRY RUN — scoring only, no login check, no apply tabs will open.\n")
         else:
-            # Log in FIRST — apply tabs need to open under your account (your
-            # tailored CV lives there), not as a guest.
+            # Log in BEFORE searching — bdjobs returns different (more relevant)
+            # results when logged in vs guest mode, so login must happen before
+            # the search loop, not just before opening apply tabs.
             login_page = await context.new_page()
             logged_in = await ensure_logged_in(login_page)
             await login_page.close()
 
             if not logged_in:
                 print("\n❗ Could not confirm bdjobs login — stopping this session so no")
-                print("   apply tabs open anonymously. Log in manually and re-run.")
+                print("   search runs as guest and no apply tabs open anonymously.")
+                print("   Log in manually and re-run.")
                 if not using_existing_session:
                     await browser.close()
                 return []
+
+            # Navigate the search page AFTER login so the session cookie is active
+            print("✅ [bdjobs] Logged in — searches will now run as your account.\n")
 
         # bdjobs has no remote/location filter — searching the same role once
         # per location in `queries` (e.g. once for 'Remote', once for 'Dhaka')
@@ -596,6 +607,7 @@ async def run_bdjobs_search(queries=None, strategy=None, dry_run=False, explore=
 
             for job in shortlisted:
                 description = await fetch_job_details(search_page, job['job_id'])
+                job['details_url'] = f"https://bdjobs.com/h/details/{job['job_id']}"
                 score, reasoning = score_job_match(job['title'], description, strategy)
                 job['score'] = score
                 job['reasoning'] = reasoning
@@ -615,7 +627,7 @@ async def run_bdjobs_search(queries=None, strategy=None, dry_run=False, explore=
         # falls back to "well, this was the best of a bad bunch."
         candidates.sort(key=lambda x: x['score'], reverse=True)
         qualifying = [c for c in candidates if c['score'] >= MIN_SCORE_TO_OPEN_TAB]
-        top_matches = qualifying[:MAX_TABS_PER_SESSION]
+        top_matches = qualifying
 
         if candidates:
             print(f"\n📊 All {len(candidates)} scored candidate(s) this session:")
